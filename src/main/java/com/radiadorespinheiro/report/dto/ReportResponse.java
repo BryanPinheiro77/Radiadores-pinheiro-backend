@@ -17,7 +17,11 @@ public class ReportResponse {
     private BigDecimal totalExpenses;
     private BigDecimal estimatedProfit;
     private BigDecimal averageMargin;
-    private List<ProductRankingItem> bestSellingProducts;
-    private List<ProductRankingItem> mostProfitableProducts;
+
+    private List<SalesItemAnalysisDTO> bestSellingItems;
+    private List<SalesItemAnalysisDTO> mostProfitableItems;
+    private List<SalesItemAnalysisDTO> highestMarginItems;
+    private List<SalesItemAnalysisDTO> fullItemsAnalysis;
+
     private List<LowStockItem> productsBelowMinStock;
 }
