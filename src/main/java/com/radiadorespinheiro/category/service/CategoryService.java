@@ -20,7 +20,7 @@ public class CategoryService {
         this.categoryRepository = categoryRepository;
     }
 
-    @CacheEvict(value = "categories", allEntries = true)
+    @CacheEvict(value = {"categories", "dashboard-sales-analysis"}, allEntries = true)
     public CategoryResponse create(CategoryRequest request) {
         if (categoryRepository.existsByName(request.name())) {
             throw new BusinessException("Category with name '" + request.name() + "' already exists.");
@@ -43,7 +43,7 @@ public class CategoryService {
         return toResponse(findOrThrow(id));
     }
 
-    @CacheEvict(value = "categories", allEntries = true)
+    @CacheEvict(value = {"categories", "dashboard-sales-analysis"}, allEntries = true)
     public CategoryResponse update(Long id, CategoryRequest request) {
         Category category = findOrThrow(id);
         category.setName(request.name());
@@ -51,7 +51,7 @@ public class CategoryService {
         return toResponse(categoryRepository.save(category));
     }
 
-    @CacheEvict(value = "categories", allEntries = true)
+    @CacheEvict(value = {"categories", "dashboard-sales-analysis"}, allEntries = true)
     public CategoryResponse patch(Long id, CategoryRequest request) {
         Category category = findOrThrow(id);
         if (request.name() != null && !request.name().isBlank()) {
@@ -63,7 +63,7 @@ public class CategoryService {
         return toResponse(categoryRepository.save(category));
     }
 
-    @CacheEvict(value = "categories", allEntries = true)
+    @CacheEvict(value = {"categories", "dashboard-sales-analysis"}, allEntries = true)
     public void delete(Long id) {
         findOrThrow(id);
         categoryRepository.deleteById(id);

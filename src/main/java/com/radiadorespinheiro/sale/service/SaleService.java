@@ -34,7 +34,7 @@ public class SaleService {
         this.categoryRepository = categoryRepository;
     }
 
-    @CacheEvict(value = "dashboard-summary", allEntries = true)
+    @CacheEvict(value = {"dashboard-revenue", "dashboard-sales-analysis", "dashboard-stock"}, allEntries = true)
     @Transactional
     public SaleResponse create(SaleRequest request) {
         List<SaleItem> items = request.items().stream()
@@ -130,7 +130,7 @@ public class SaleService {
                 .build();
     }
 
-    @CacheEvict(value = "dashboard-summary", allEntries = true)
+    @CacheEvict(value = {"dashboard-revenue", "dashboard-sales-analysis", "dashboard-stock"}, allEntries = true)
     @Transactional
     public void delete(Long id) {
         Sale sale = findOrThrow(id);

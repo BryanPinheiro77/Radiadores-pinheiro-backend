@@ -28,7 +28,7 @@ class CacheConfigTest {
     @Test
     void shouldDiscardExpiredEntries() {
         var cache = new CacheConfig().cacheManager("maximumSize=2,expireAfterWrite=0s")
-                .getCache("dashboard-summary");
+                .getCache("dashboard-revenue");
         cache.put("period", "summary");
         assertThat(cache.get("period")).isNull();
     }

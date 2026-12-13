@@ -10,6 +10,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
+import java.util.Locale;
 
 @Tag(name = "Dashboard", description = "Dashboard summary endpoints")
 @RestController
@@ -25,6 +26,11 @@ public class DashboardController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate start,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate end
     ) {
-        return ResponseEntity.ok(dashboardService.getSummary(start, end));
+        long started = System.nanoTime();
+        DashboardSummaryResponse summary = dashboardService.getSummary(start, end);
+        double durationMs = (System.nanoTime() - started) / 1_000_000.0;
+        return ResponseEntity.ok()
+                .header("Server-Timing", String.format(Locale.ROOT, "dashboard;dur=%.2f", durationMs))
+                .body(summary);
     }
 }

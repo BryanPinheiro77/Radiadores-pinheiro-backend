@@ -43,6 +43,39 @@ class ReportServiceIntegrationTest {
     private CategoryRepository categoryRepository;
 
     @Test
+    void shouldIncludeAllItemsAtLastFractionOfDayAndExcludeNextMidnight() {
+        Category category = categoryRepository.save(Category.builder().name("Serviços fim do dia").build());
+        LocalDate day = LocalDate.of(2026, 6, 30);
+        Sale late = Sale.builder().customerName("Cliente fim do dia")
+                .saleDate(day.atTime(23, 59, 59, 999_999_000))
+                .subtotal(new BigDecimal("80")).totalAmount(new BigDecimal("80")).build();
+        late.setItems(List.of(
+                SaleItem.builder().sale(late).description("Serviço A").category(category).quantity(1)
+                        .unitPrice(new BigDecimal("50")).totalPrice(new BigDecimal("50"))
+                        .serviceCost(new BigDecimal("5")).itemType(ItemType.SERVICE).build(),
+                SaleItem.builder().sale(late).description("Serviço B").category(category).quantity(1)
+                        .unitPrice(new BigDecimal("30")).totalPrice(new BigDecimal("30"))
+                        .serviceCost(new BigDecimal("2")).itemType(ItemType.SERVICE).build()));
+        saleRepository.saveAndFlush(late);
+        Sale midnight = Sale.builder().customerName("Cliente dia seguinte")
+                .saleDate(day.plusDays(1).atStartOfDay())
+                .subtotal(new BigDecimal("100")).totalAmount(new BigDecimal("100")).build();
+        midnight.setItems(List.of(SaleItem.builder().sale(midnight).description("Próximo dia").category(category)
+                .quantity(1).unitPrice(new BigDecimal("100")).totalPrice(new BigDecimal("100"))
+                .itemType(ItemType.SERVICE).build()));
+        saleRepository.saveAndFlush(midnight);
+
+        ReportResponse report = reportService.getReport(day, day);
+        assertThat(report.getTotalRevenue()).isEqualByComparingTo("80");
+        assertThat(report.getFullItemsAnalysis()).hasSize(2).allSatisfy(item ->
+                assertThat(item.totalQuantitySold()).isEqualTo(1));
+        assertThat(reportService.getCategoryRevenue(day, day)).singleElement().satisfies(row ->
+                assertThat((BigDecimal) row.get("totalRevenue")).isEqualByComparingTo("80"));
+        assertThat(reportService.getCategoryProfit(day, day)).singleElement().satisfies(row ->
+                assertThat((BigDecimal) row.get("totalProfit")).isEqualByComparingTo("73"));
+    }
+
+    @Test
     void shouldBuildReportsWithOpenEntityManagerInViewDisabled() {
         Category category = categoryRepository.save(Category.builder()
                 .name("Radiadores")

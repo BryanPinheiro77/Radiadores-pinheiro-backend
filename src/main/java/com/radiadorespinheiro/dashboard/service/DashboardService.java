@@ -3,14 +3,10 @@ package com.radiadorespinheiro.dashboard.service;
 import com.radiadorespinheiro.dashboard.dto.DashboardSummaryResponse;
 import com.radiadorespinheiro.dashboard.dto.MonthlyChartPoint;
 import com.radiadorespinheiro.common.dto.MonthlyTotal;
-import com.radiadorespinheiro.expense.repository.ExpenseRepository;
 import com.radiadorespinheiro.report.dto.ReportResponse;
 import com.radiadorespinheiro.report.service.ReportService;
-import com.radiadorespinheiro.sale.repository.SaleRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -26,25 +22,22 @@ import java.util.stream.IntStream;
 @RequiredArgsConstructor
 public class DashboardService {
 
-    private final ReportService reportService;
-    private final SaleRepository saleRepository;
-    private final ExpenseRepository expenseRepository;
+    private final DashboardDataService dataService;
 
-    @Transactional(readOnly = true)
-    // The chart is relative to the current month, even when the requested period is unchanged.
-    // A write transaction may contain uncommitted changes; never share its snapshot.
-    @Cacheable(value = "dashboard-summary",
-            key = "{#start, #end, T(java.time.YearMonth).now()}", sync = true,
-            condition = "!T(org.springframework.transaction.support.TransactionSynchronizationManager).isActualTransactionActive()"
-                    + " || T(org.springframework.transaction.support.TransactionSynchronizationManager).isCurrentTransactionReadOnly()")
+    // Compose one HTTP response from independently cached dependencies.
     public DashboardSummaryResponse getSummary(LocalDate start, LocalDate end) {
-        ReportResponse currentMonthReport = reportService.getReport(start, end);
+        YearMonth chartMonth = YearMonth.now();
+        var revenue = dataService.revenue(start, end, chartMonth);
+        var expenses = dataService.expenses(start, end, chartMonth);
+        ReportResponse currentMonthReport = ReportService.assembleReport(
+                revenue.totals().periodTotal(), expenses.totals().periodTotal(),
+                dataService.salesAnalysis(start, end), dataService.lowStock());
 
-        BigDecimal totalRevenue = saleRepository.sumTotalAmount();
-        BigDecimal totalExpenses = expenseRepository.sumValue();
+        BigDecimal totalRevenue = revenue.totals().total();
+        BigDecimal totalExpenses = expenses.totals().total();
         BigDecimal balance = totalRevenue.subtract(totalExpenses);
 
-        List<MonthlyChartPoint> monthlyChart = buildLastSixMonthsChart();
+        List<MonthlyChartPoint> monthlyChart = buildLastSixMonthsChart(chartMonth, revenue.months(), expenses.months());
 
         return new DashboardSummaryResponse(
                 currentMonthReport,
@@ -55,15 +48,10 @@ public class DashboardService {
         );
     }
 
-    private List<MonthlyChartPoint> buildLastSixMonthsChart() {
-        YearMonth currentMonth = YearMonth.now();
-        LocalDate firstMonthStart = currentMonth.minusMonths(5).atDay(1);
-        LocalDate endExclusive = currentMonth.plusMonths(1).atDay(1);
-
-        Map<YearMonth, BigDecimal> revenueByMonth = indexByMonth(
-                saleRepository.sumTotalAmountByMonth(firstMonthStart.atStartOfDay(), endExclusive.atStartOfDay()));
-        Map<YearMonth, BigDecimal> expensesByMonth = indexByMonth(
-                expenseRepository.sumValueByMonth(firstMonthStart, endExclusive));
+    private List<MonthlyChartPoint> buildLastSixMonthsChart(YearMonth currentMonth,
+                                                          List<MonthlyTotal> revenue, List<MonthlyTotal> expenses) {
+        Map<YearMonth, BigDecimal> revenueByMonth = indexByMonth(revenue);
+        Map<YearMonth, BigDecimal> expensesByMonth = indexByMonth(expenses);
 
         return IntStream.rangeClosed(0, 5)
                 .map(i -> 5 - i)

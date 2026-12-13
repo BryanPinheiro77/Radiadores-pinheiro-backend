@@ -39,7 +39,7 @@ public class ExpenseService {
                 .orElseThrow(() -> new RuntimeException("Despesa não encontrada: " + id)));
     }
 
-    @CacheEvict(value = "dashboard-summary", allEntries = true)
+    @CacheEvict(value = {"dashboard-expenses"}, allEntries = true)
     @Transactional
     public ExpenseResponse save(ExpenseRequest request) {
         validateRequest(request);
@@ -87,7 +87,7 @@ public class ExpenseService {
         return toResponse(expenseRepository.save(expense));
     }
 
-    @CacheEvict(value = "dashboard-summary", allEntries = true)
+    @CacheEvict(value = {"dashboard-expenses"}, allEntries = true)
     @Transactional
     public ExpenseResponse update(Long id, ExpenseRequest request) {
         validateRequest(request);
@@ -120,7 +120,7 @@ public class ExpenseService {
         return toResponse(expenseRepository.save(existing));
     }
 
-    @CacheEvict(value = "dashboard-summary", allEntries = true)
+    @CacheEvict(value = {"dashboard-expenses"}, allEntries = true)
     @Transactional
     public void delete(Long id) {
         Expense expense = expenseRepository.findById(id)

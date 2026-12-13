@@ -2,6 +2,7 @@ package com.radiadorespinheiro.expense.repository;
 
 import com.radiadorespinheiro.expense.domain.Expense;
 import com.radiadorespinheiro.common.dto.MonthlyTotal;
+import com.radiadorespinheiro.common.dto.FinancialTotals;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -41,6 +42,16 @@ public interface ExpenseRepository extends JpaRepository<Expense, Long> {
 
     @Query("SELECT COALESCE(SUM(e.value), 0) FROM Expense e")
     BigDecimal sumValue();
+
+    @Query("""
+            SELECT new com.radiadorespinheiro.common.dto.FinancialTotals(
+                COALESCE(SUM(CASE WHEN e.date >= :start AND e.date < :endExclusive
+                    THEN e.value ELSE 0 END), 0),
+                COALESCE(SUM(e.value), 0))
+            FROM Expense e
+            """)
+    FinancialTotals summarize(@Param("start") LocalDate start,
+                              @Param("endExclusive") LocalDate endExclusive);
 
     @Query("""
             SELECT new com.radiadorespinheiro.common.dto.MonthlyTotal(

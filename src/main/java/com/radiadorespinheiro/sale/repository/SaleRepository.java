@@ -2,6 +2,7 @@ package com.radiadorespinheiro.sale.repository;
 
 import com.radiadorespinheiro.sale.domain.Sale;
 import com.radiadorespinheiro.common.dto.MonthlyTotal;
+import com.radiadorespinheiro.common.dto.FinancialTotals;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -15,6 +16,31 @@ import java.util.List;
 public interface SaleRepository extends JpaRepository<Sale, Long> {
     Page<Sale> findAll(Pageable pageable);
     List<Sale> findBySaleDateBetween(LocalDateTime start, LocalDateTime end);
+
+    @Query("""
+            SELECT DISTINCT s FROM Sale s
+            LEFT JOIN FETCH s.items i
+            LEFT JOIN FETCH i.product p
+            LEFT JOIN FETCH p.category
+            LEFT JOIN FETCH i.category
+            WHERE s.saleDate >= :start AND s.saleDate < :endExclusive
+            """)
+    List<Sale> findWithItemsInPeriod(@Param("start") LocalDateTime start,
+                                    @Param("endExclusive") LocalDateTime endExclusive);
+
+    @Query("SELECT COALESCE(SUM(s.totalAmount), 0) FROM Sale s WHERE s.saleDate >= :start AND s.saleDate < :endExclusive")
+    BigDecimal sumTotalAmountInPeriod(@Param("start") LocalDateTime start,
+                                     @Param("endExclusive") LocalDateTime endExclusive);
+
+    @Query("""
+            SELECT new com.radiadorespinheiro.common.dto.FinancialTotals(
+                COALESCE(SUM(CASE WHEN s.saleDate >= :start AND s.saleDate < :endExclusive
+                    THEN s.totalAmount ELSE 0 END), 0),
+                COALESCE(SUM(s.totalAmount), 0))
+            FROM Sale s
+            """)
+    FinancialTotals summarize(@Param("start") LocalDateTime start,
+                              @Param("endExclusive") LocalDateTime endExclusive);
 
     @Query("SELECT COALESCE(SUM(s.totalAmount), 0) FROM Sale s WHERE s.saleDate BETWEEN :start AND :end")
     BigDecimal sumTotalAmountBetween(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end);

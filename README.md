@@ -70,39 +70,57 @@ jwt.secret=<seu-jwt-secret>
 
 ## Cache e desempenho do dashboard
 
-O backend usa **Caffeine em memória**, sem serviço externo, no resumo do dashboard
-e na listagem de categorias de produtos. Por padrão, cada cache tem limite de
-**200 entradas** e expiração de **5 minutos após a gravação**. O limite é de
-entradas, não de bytes. Para ajustar, configure a variável de ambiente:
+O dashboard continua usando uma única requisição HTTP em `/api/dashboard/summary`.
+O backend monta essa resposta a partir de quatro caches Caffeine independentes:
+receitas, despesas, análise comercial das vendas e estoque crítico. Não existe
+mais um cache adicional do resumo completo, para evitar invalidar partes que não
+mudaram. Cada resposta recompõe lucro, margem e saldo com os blocos disponíveis.
+
+| Alteração | Caches do dashboard invalidados |
+|---|---|
+| Criar/excluir venda | Receitas, análise de vendas, estoque crítico |
+| Criar/editar/excluir despesa | Despesas |
+| Alterar produto | Análise de vendas, estoque crítico |
+| Alterar categoria de produto | Análise de vendas |
+
+A invalidação abrange todos os períodos do grupo afetado. Uma venda, por exemplo,
+não invalida despesas. As invalidações ocorrem após o commit e não são aplicadas
+em rollback. Dentro de transações de escrita, as leituras ignoram o cache para
+não compartilhar dados ainda não confirmados. Chamadas simultâneas compartilham
+o cálculo de cada bloco. Acertos de cache são verificados antes de abrir uma
+transação de leitura.
+
+Cada cache tem limite de **200 entradas** e expiração de **5 minutos após a
+gravação**. O limite é de entradas, não de bytes. Ajuste com:
 
 ```properties
 CACHE_SPEC=maximumSize=200,expireAfterWrite=5m,recordStats
 ```
 
-O resumo é separado por período solicitado e mês atual, para que o gráfico avance
-na virada do mês. Requisições simultâneas para a mesma chave compartilham um único
-cálculo. Criar ou excluir vendas, criar/editar/excluir despesas e alterar produtos
-invalidam todos os períodos do dashboard; dentro de transações, a invalidação
-acontece após o commit e não é aplicada se houver rollback.
-Leituras feitas dentro de uma transação de escrita não utilizam o cache
-compartilhado, evitando publicar dados ainda não confirmados.
+As chaves financeiras incluem o período solicitado e o mês atual do gráfico.
+O gráfico mantém seis meses, preenche meses vazios com zero e usa intervalos
+semiabertos, incluindo frações de segundo no último dia. Receitas e despesas
+calculam os totais do período e acumulado em uma consulta por grupo, além de uma
+consulta mensal por grupo. A análise busca vendas, itens, produtos e categorias
+juntos; o estoque consulta apenas os produtos abaixo do mínimo, sem carregar o
+catálogo inteiro. O contrato JSON permanece igual.
 
-O gráfico dos últimos seis meses executa duas consultas agrupadas por ano e mês:
-uma para vendas e outra para despesas, em vez de duas consultas por mês. Meses sem
-movimentação aparecem com zero. A janela inclui o primeiro dia do mês mais antigo
-e termina antes do primeiro dia do próximo mês, incluindo vendas com frações de
-segundo no último dia. O formato da resposta da API permanece igual.
+O cabeçalho `Server-Timing` informa a duração da montagem do resumo no backend
+em milissegundos (por exemplo, `dashboard;dur=12.34`). Esse tempo não inclui o
+filtro de autenticação, serialização da resposta nem a rede. Pode ser conferido
+na resposta pelo painel Network do navegador para medir produção após o deploy.
 
-O cache é local a cada instância e é perdido ao reiniciar. Alterações feitas
-diretamente no banco ou em outra instância podem levar até o prazo de expiração
-para aparecer. As listagens de produtos, vendas e despesas continuam sem cache no
-backend. Para reaproveitar os dados ao navegar entre telas, também é necessário
-cache no frontend.
+Verificação: `./mvnw test`. Em H2 local com 60 vendas, 30 produtos e 6 categorias,
+a primeira montagem passou de **68 para 6 consultas SQL**. Uma venda exige 4
+consultas para renovar seus blocos, sem SQL de despesas; uma despesa exige 2,
+sem SQL de vendas ou estoque. Uma montagem com todos os blocos em cache não
+executa SQL do dashboard. Há também teste HTTP autenticado para cache frio e
+quente; a autenticação continua consultando o usuário no banco. Essas medições
+locais não representam latência medida com os dados de produção.
 
-Verificação local: `./mvnw test`. No cenário de integração com H2 e banco vazio,
-o resumo passou de 18 para 8 consultas SQL na primeira chamada e não executou SQL
-na chamada seguinte com a mesma chave. Isso não representa uma medição de latência
-em produção; o relatório pode executar consultas adicionais conforme os dados.
+Os caches são locais a cada instância e se perdem ao reiniciar. Mudanças diretas
+no banco ou em outra instância podem levar até a expiração para aparecer. As
+listagens de produtos, vendas e despesas continuam sem cache no backend.
 
 ---
 
