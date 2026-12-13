@@ -34,10 +34,16 @@ public class ReportService {
 
     public ReportResponse getReport(LocalDate start, LocalDate end) {
         LocalDateTime startDt = start.atStartOfDay();
-        LocalDateTime endDt = end.atTime(23, 59, 59);
+        LocalDateTime endDt = end.plusDays(1).atStartOfDay();
 
         BigDecimal totalRevenue = getTotalRevenue(startDt, endDt);
         BigDecimal totalExpenses = getTotalExpenses(start, end);
+
+        return assembleReport(totalRevenue, totalExpenses, getSalesItemsAnalysis(start, end), getProductsBelowMinStock());
+    }
+
+    public static ReportResponse assembleReport(BigDecimal totalRevenue, BigDecimal totalExpenses,
+                                         List<SalesItemAnalysisDTO> itemsAnalysis, List<LowStockItem> lowStock) {
 
         // No fluxo atual do sistema, compras de mercadoria já entram como despesa
         // quando o boleto/fornecedor é pago. Então não devemos subtrair o custo
@@ -49,8 +55,6 @@ public class ReportService {
                   .multiply(BigDecimal.valueOf(100))
                 : BigDecimal.ZERO;
 
-        List<SalesItemAnalysisDTO> itemsAnalysis = buildSalesItemsAnalysis(startDt, endDt);
-
         return ReportResponse.builder()
                 .totalRevenue(totalRevenue)
                 .totalExpenses(totalExpenses)
@@ -60,12 +64,12 @@ public class ReportService {
                 .mostProfitableItems(getMostProfitableItems(itemsAnalysis))
                 .highestMarginItems(getHighestMarginItems(itemsAnalysis))
                 .fullItemsAnalysis(getFullItemsAnalysis(itemsAnalysis))
-                .productsBelowMinStock(getProductsBelowMinStock())
+                .productsBelowMinStock(lowStock)
                 .build();
     }
 
     private BigDecimal getTotalRevenue(LocalDateTime start, LocalDateTime end) {
-        return saleRepository.sumTotalAmountBetween(start, end);
+        return saleRepository.sumTotalAmountInPeriod(start, end);
     }
 
     private BigDecimal getTotalExpenses(LocalDate start, LocalDate end) {
@@ -86,9 +90,9 @@ public class ReportService {
 
     public List<Map<String, Object>> getCategoryRevenue(LocalDate start, LocalDate end) {
         LocalDateTime startDt = start.atStartOfDay();
-        LocalDateTime endDt = end.atTime(23, 59, 59);
+        LocalDateTime endDt = end.plusDays(1).atStartOfDay();
 
-        return saleRepository.findBySaleDateBetween(startDt, endDt)
+        return saleRepository.findWithItemsInPeriod(startDt, endDt)
                 .stream()
                 .flatMap(sale -> sale.getItems().stream())
                 .filter(this::shouldIncludeInCommercialAnalysis)
@@ -136,9 +140,9 @@ public class ReportService {
 
     public List<Map<String, Object>> getCategoryProfit(LocalDate start, LocalDate end) {
         LocalDateTime startDt = start.atStartOfDay();
-        LocalDateTime endDt = end.atTime(23, 59, 59);
+        LocalDateTime endDt = end.plusDays(1).atStartOfDay();
 
-        return saleRepository.findBySaleDateBetween(startDt, endDt)
+        return saleRepository.findWithItemsInPeriod(startDt, endDt)
                 .stream()
                 .flatMap(sale -> sale.getItems().stream())
                 .filter(this::shouldIncludeInCommercialAnalysis)
@@ -172,20 +176,11 @@ public class ReportService {
     }
 
     private List<LowStockItem> getProductsBelowMinStock() {
-        return productRepository.findAll()
-                .stream()
-                .filter(product -> product.getStock() < product.getMinStock())
-                .map(product -> LowStockItem.builder()
-                        .productId(product.getId())
-                        .productName(product.getName())
-                        .currentStock(product.getStock())
-                        .minimumStock(product.getMinStock())
-                        .build())
-                .toList();
+        return productRepository.findBelowMinStock();
     }
 
-    private List<SalesItemAnalysisDTO> buildSalesItemsAnalysis(LocalDateTime start, LocalDateTime end) {
-        List<Sale> sales = saleRepository.findBySaleDateBetween(start, end);
+    public List<SalesItemAnalysisDTO> getSalesItemsAnalysis(LocalDate start, LocalDate end) {
+        List<Sale> sales = saleRepository.findWithItemsInPeriod(start.atStartOfDay(), end.plusDays(1).atStartOfDay());
 
         Map<String, List<SaleItem>> groupedItems = sales.stream()
                 .flatMap(sale -> sale.getItems().stream())
@@ -251,21 +246,21 @@ public class ReportService {
                 .toList();
     }
 
-    private List<SalesItemAnalysisDTO> getBestSellingItems(List<SalesItemAnalysisDTO> itemsAnalysis) {
+    private static List<SalesItemAnalysisDTO> getBestSellingItems(List<SalesItemAnalysisDTO> itemsAnalysis) {
         return itemsAnalysis.stream()
                 .sorted(Comparator.comparing(SalesItemAnalysisDTO::totalQuantitySold).reversed())
                 .limit(10)
                 .toList();
     }
 
-    private List<SalesItemAnalysisDTO> getMostProfitableItems(List<SalesItemAnalysisDTO> itemsAnalysis) {
+    private static List<SalesItemAnalysisDTO> getMostProfitableItems(List<SalesItemAnalysisDTO> itemsAnalysis) {
         return itemsAnalysis.stream()
                 .sorted(Comparator.comparing(SalesItemAnalysisDTO::totalProfit).reversed())
                 .limit(10)
                 .toList();
     }
 
-    private List<SalesItemAnalysisDTO> getHighestMarginItems(List<SalesItemAnalysisDTO> itemsAnalysis) {
+    private static List<SalesItemAnalysisDTO> getHighestMarginItems(List<SalesItemAnalysisDTO> itemsAnalysis) {
         return itemsAnalysis.stream()
                 .filter(item -> item.itemType() == ItemType.PRODUCT)
                 .filter(item -> item.totalQuantitySold() > 0)
@@ -275,7 +270,7 @@ public class ReportService {
                 .toList();
     }
 
-    private List<SalesItemAnalysisDTO> getFullItemsAnalysis(List<SalesItemAnalysisDTO> itemsAnalysis) {
+    private static List<SalesItemAnalysisDTO> getFullItemsAnalysis(List<SalesItemAnalysisDTO> itemsAnalysis) {
         return itemsAnalysis.stream()
                 .sorted(Comparator.comparing(SalesItemAnalysisDTO::totalProfit).reversed())
                 .toList();
