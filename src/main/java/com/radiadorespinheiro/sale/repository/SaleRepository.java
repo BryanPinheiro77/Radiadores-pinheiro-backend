@@ -1,6 +1,7 @@
 package com.radiadorespinheiro.sale.repository;
 
 import com.radiadorespinheiro.sale.domain.Sale;
+import com.radiadorespinheiro.common.dto.MonthlyTotal;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -20,6 +21,17 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
 
     @Query("SELECT COALESCE(SUM(s.totalAmount), 0) FROM Sale s")
     BigDecimal sumTotalAmount();
+
+    @Query("""
+            SELECT new com.radiadorespinheiro.common.dto.MonthlyTotal(
+                YEAR(s.saleDate), MONTH(s.saleDate), SUM(s.totalAmount))
+            FROM Sale s
+            WHERE s.saleDate >= :start AND s.saleDate < :endExclusive
+            GROUP BY YEAR(s.saleDate), MONTH(s.saleDate)
+            """)
+    List<MonthlyTotal> sumTotalAmountByMonth(
+            @Param("start") LocalDateTime start,
+            @Param("endExclusive") LocalDateTime endExclusive);
 
     @Query("""
     SELECT COALESCE(SUM(

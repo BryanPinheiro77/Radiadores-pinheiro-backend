@@ -68,6 +68,44 @@ jwt.secret=<seu-jwt-secret>
 
 ---
 
+## Cache e desempenho do dashboard
+
+O backend usa **Caffeine em memória**, sem serviço externo, no resumo do dashboard
+e na listagem de categorias de produtos. Por padrão, cada cache tem limite de
+**200 entradas** e expiração de **5 minutos após a gravação**. O limite é de
+entradas, não de bytes. Para ajustar, configure a variável de ambiente:
+
+```properties
+CACHE_SPEC=maximumSize=200,expireAfterWrite=5m,recordStats
+```
+
+O resumo é separado por período solicitado e mês atual, para que o gráfico avance
+na virada do mês. Requisições simultâneas para a mesma chave compartilham um único
+cálculo. Criar ou excluir vendas, criar/editar/excluir despesas e alterar produtos
+invalidam todos os períodos do dashboard; dentro de transações, a invalidação
+acontece após o commit e não é aplicada se houver rollback.
+Leituras feitas dentro de uma transação de escrita não utilizam o cache
+compartilhado, evitando publicar dados ainda não confirmados.
+
+O gráfico dos últimos seis meses executa duas consultas agrupadas por ano e mês:
+uma para vendas e outra para despesas, em vez de duas consultas por mês. Meses sem
+movimentação aparecem com zero. A janela inclui o primeiro dia do mês mais antigo
+e termina antes do primeiro dia do próximo mês, incluindo vendas com frações de
+segundo no último dia. O formato da resposta da API permanece igual.
+
+O cache é local a cada instância e é perdido ao reiniciar. Alterações feitas
+diretamente no banco ou em outra instância podem levar até o prazo de expiração
+para aparecer. As listagens de produtos, vendas e despesas continuam sem cache no
+backend. Para reaproveitar os dados ao navegar entre telas, também é necessário
+cache no frontend.
+
+Verificação local: `./mvnw test`. No cenário de integração com H2 e banco vazio,
+o resumo passou de 18 para 8 consultas SQL na primeira chamada e não executou SQL
+na chamada seguinte com a mesma chave. Isso não representa uma medição de latência
+em produção; o relatório pode executar consultas adicionais conforme os dados.
+
+---
+
 ## 📄 Documentação da API
 
 Com a aplicação rodando, acesse:

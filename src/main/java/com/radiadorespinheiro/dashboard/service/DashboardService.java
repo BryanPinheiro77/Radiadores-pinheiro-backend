@@ -2,6 +2,7 @@ package com.radiadorespinheiro.dashboard.service;
 
 import com.radiadorespinheiro.dashboard.dto.DashboardSummaryResponse;
 import com.radiadorespinheiro.dashboard.dto.MonthlyChartPoint;
+import com.radiadorespinheiro.common.dto.MonthlyTotal;
 import com.radiadorespinheiro.expense.repository.ExpenseRepository;
 import com.radiadorespinheiro.report.dto.ReportResponse;
 import com.radiadorespinheiro.report.service.ReportService;
@@ -13,10 +14,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.time.format.TextStyle;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 @Service
@@ -28,7 +31,12 @@ public class DashboardService {
     private final ExpenseRepository expenseRepository;
 
     @Transactional(readOnly = true)
-    @Cacheable(value = "dashboard-summary", key = "#start + '-' + #end")
+    // The chart is relative to the current month, even when the requested period is unchanged.
+    // A write transaction may contain uncommitted changes; never share its snapshot.
+    @Cacheable(value = "dashboard-summary",
+            key = "{#start, #end, T(java.time.YearMonth).now()}", sync = true,
+            condition = "!T(org.springframework.transaction.support.TransactionSynchronizationManager).isActualTransactionActive()"
+                    + " || T(org.springframework.transaction.support.TransactionSynchronizationManager).isCurrentTransactionReadOnly()")
     public DashboardSummaryResponse getSummary(LocalDate start, LocalDate end) {
         ReportResponse currentMonthReport = reportService.getReport(start, end);
 
@@ -48,27 +56,32 @@ public class DashboardService {
     }
 
     private List<MonthlyChartPoint> buildLastSixMonthsChart() {
-        LocalDate today = LocalDate.now();
+        YearMonth currentMonth = YearMonth.now();
+        LocalDate firstMonthStart = currentMonth.minusMonths(5).atDay(1);
+        LocalDate endExclusive = currentMonth.plusMonths(1).atDay(1);
+
+        Map<YearMonth, BigDecimal> revenueByMonth = indexByMonth(
+                saleRepository.sumTotalAmountByMonth(firstMonthStart.atStartOfDay(), endExclusive.atStartOfDay()));
+        Map<YearMonth, BigDecimal> expensesByMonth = indexByMonth(
+                expenseRepository.sumValueByMonth(firstMonthStart, endExclusive));
 
         return IntStream.rangeClosed(0, 5)
                 .map(i -> 5 - i)
                 .mapToObj(offset -> {
-                    LocalDate monthStart = today.minusMonths(offset).withDayOfMonth(1);
-                    LocalDate monthEnd = monthStart.withDayOfMonth(monthStart.lengthOfMonth());
-
-                    LocalDateTime startDt = monthStart.atStartOfDay();
-                    LocalDateTime endDt = monthEnd.atTime(23, 59, 59);
-
-                    BigDecimal faturamento = saleRepository.sumTotalAmountBetween(startDt, endDt);
-                    BigDecimal despesas = expenseRepository.sumValueBetween(monthStart, monthEnd);
+                    YearMonth month = currentMonth.minusMonths(offset);
 
                     return new MonthlyChartPoint(
-                            formatMonthLabel(monthStart),
-                            faturamento,
-                            despesas
+                            formatMonthLabel(month.atDay(1)),
+                            revenueByMonth.getOrDefault(month, BigDecimal.ZERO),
+                            expensesByMonth.getOrDefault(month, BigDecimal.ZERO)
                     );
                 })
                 .toList();
+    }
+
+    private Map<YearMonth, BigDecimal> indexByMonth(List<MonthlyTotal> totals) {
+        return totals.stream().collect(Collectors.toMap(
+                row -> YearMonth.of(row.year(), row.month()), MonthlyTotal::total));
     }
 
     private String formatMonthLabel(LocalDate date) {
