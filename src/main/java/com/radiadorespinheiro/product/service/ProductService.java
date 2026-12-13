@@ -28,7 +28,7 @@ public class ProductService {
         this.categoryRepository = categoryRepository;
     }
 
-    @CacheEvict(value = {"products", "products-active", "dashboard-summary"}, allEntries = true)
+    @CacheEvict(value = {"products", "products-active", "dashboard-sales-analysis", "dashboard-stock"}, allEntries = true)
     public ProductResponse create(ProductRequest request) {
         Category category = resolveCategory(request.categoryId());
         Product product = Product.builder()
@@ -67,7 +67,7 @@ public class ProductService {
         return toResponse(findOrThrow(id));
     }
 
-    @CacheEvict(value = {"products", "products-active", "dashboard-summary"}, allEntries = true)
+    @CacheEvict(value = {"products", "products-active", "dashboard-sales-analysis", "dashboard-stock"}, allEntries = true)
     public ProductResponse update(Long id, ProductRequest request) {
         Product product = findOrThrow(id);
         Category category = resolveCategory(request.categoryId());
@@ -81,7 +81,7 @@ public class ProductService {
         return toResponse(productRepository.save(product));
     }
 
-    @CacheEvict(value = {"products", "products-active", "dashboard-summary"}, allEntries = true)
+    @CacheEvict(value = {"products", "products-active", "dashboard-sales-analysis", "dashboard-stock"}, allEntries = true)
     public ProductResponse patch(Long id, ProductPatchRequest request) {
         Product product = findOrThrow(id);
         if (request.name() != null && !request.name().isBlank()) product.setName(request.name());
@@ -95,14 +95,14 @@ public class ProductService {
         return toResponse(productRepository.save(product));
     }
 
-    @CacheEvict(value = {"products", "products-active", "dashboard-summary"}, allEntries = true)
+    @CacheEvict(value = {"products", "products-active", "dashboard-sales-analysis", "dashboard-stock"}, allEntries = true)
     public ProductResponse toggleActive(Long id) {
         Product product = findOrThrow(id);
         product.setActive(!product.getActive());
         return toResponse(productRepository.save(product));
     }
 
-    @CacheEvict(value = {"products", "products-active", "dashboard-summary"}, allEntries = true)
+    @CacheEvict(value = {"products", "products-active", "dashboard-sales-analysis", "dashboard-stock"}, allEntries = true)
     public void delete(Long id) {
         findOrThrow(id);
         productRepository.deleteById(id);

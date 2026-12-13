@@ -9,11 +9,15 @@ import org.springframework.context.annotation.Configuration;
 
 @Configuration
 public class CacheConfig {
+    public static final String SAFE_READ_CONDITION =
+            "!T(org.springframework.transaction.support.TransactionSynchronizationManager).isActualTransactionActive()"
+                    + " || T(org.springframework.transaction.support.TransactionSynchronizationManager).isCurrentTransactionReadOnly()";
 
     @Bean
     public CacheManager cacheManager(@Value("${spring.cache.caffeine.spec}") String spec) {
         CaffeineCacheManager manager = new CaffeineCacheManager(
-                "dashboard-summary", "categories", "products", "products-active");
+                "dashboard-revenue", "dashboard-expenses",
+                "dashboard-sales-analysis", "dashboard-stock", "categories", "products", "products-active");
         manager.setCacheSpecification(spec);
         manager.setAllowNullValues(false);
         // Mutations inside a transaction invalidate only after a successful commit.
