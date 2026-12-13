@@ -13,6 +13,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.jpa.domain.Specification;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -70,13 +74,15 @@ class ProductServiceTest {
     }
 
     @Test
-    void findAll_ShouldReturnList() {
-        when(productRepository.findAll()).thenReturn(List.of(product));
+    void findAll_ShouldReturnPage() {
+        PageRequest pageable = PageRequest.of(0, 20);
+        when(productRepository.findAll(any(Specification.class), eq(pageable)))
+                .thenReturn(new PageImpl<>(List.of(product), pageable, 1));
 
-        List<ProductResponse> result = productService.findAll();
+        Page<ProductResponse> result = productService.findAll(null, null, null, pageable);
 
-        assertEquals(1, result.size());
-        assertEquals("Radiador Ford Ka", result.get(0).name());
+        assertEquals(1, result.getTotalElements());
+        assertEquals("Radiador Ford Ka", result.getContent().get(0).name());
     }
 
     @Test
