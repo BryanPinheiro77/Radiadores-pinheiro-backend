@@ -17,6 +17,19 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
     Page<Sale> findAll(Pageable pageable);
     List<Sale> findBySaleDateBetween(LocalDateTime start, LocalDateTime end);
 
+    @Query(value = "SELECT s.id FROM Sale s", countQuery = "SELECT COUNT(s) FROM Sale s")
+    Page<Long> findPageIds(Pageable pageable);
+
+    @Query("""
+            SELECT DISTINCT s FROM Sale s
+            LEFT JOIN FETCH s.items i
+            LEFT JOIN FETCH i.product p
+            LEFT JOIN FETCH p.category
+            LEFT JOIN FETCH i.category
+            WHERE s.id IN :ids
+            """)
+    List<Sale> findWithItemsByIds(@Param("ids") List<Long> ids);
+
     @Query("""
             SELECT DISTINCT s FROM Sale s
             LEFT JOIN FETCH s.items i
