@@ -2,6 +2,8 @@ package com.radiadorespinheiro.report.controller;
 
 import com.radiadorespinheiro.report.dto.ReportResponse;
 import com.radiadorespinheiro.report.service.ReportService;
+import com.radiadorespinheiro.report.service.ReportSummaryService;
+import com.radiadorespinheiro.report.dto.ReportSummaryResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -16,6 +18,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Locale;
 
 @Tag(name = "Reports", description = "Financial and operational reports")
 @RestController
@@ -24,6 +27,20 @@ import java.util.Map;
 public class ReportController {
 
     private final ReportService reportService;
+    private final ReportSummaryService summaryService;
+
+    @Operation(summary = "Get full report and category charts with shared cached calculations")
+    @GetMapping("/summary")
+    public ResponseEntity<ReportSummaryResponse> getSummary(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate start,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate end) {
+        long started = System.nanoTime();
+        var summary = summaryService.getSummary(start, end);
+        double durationMs = (System.nanoTime() - started) / 1_000_000.0;
+        return ResponseEntity.ok()
+                .header("Server-Timing", String.format(Locale.ROOT, "report;dur=%.2f", durationMs))
+                .body(summary);
+    }
 
     @Operation(summary = "Get full report for a period (revenue, expenses, profit, top products)")
     @GetMapping

@@ -4,6 +4,7 @@ import com.radiadorespinheiro.expense.repository.ExpenseRepository;
 import com.radiadorespinheiro.product.repository.ProductRepository;
 import com.radiadorespinheiro.report.dto.LowStockItem;
 import com.radiadorespinheiro.report.dto.ReportResponse;
+import com.radiadorespinheiro.report.dto.SalesAnalysisData;
 import com.radiadorespinheiro.report.dto.SalesItemAnalysisDTO;
 import com.radiadorespinheiro.sale.domain.ItemType;
 import com.radiadorespinheiro.sale.domain.Sale;
@@ -89,90 +90,43 @@ public class ReportService {
     }
 
     public List<Map<String, Object>> getCategoryRevenue(LocalDate start, LocalDate end) {
-        LocalDateTime startDt = start.atStartOfDay();
-        LocalDateTime endDt = end.plusDays(1).atStartOfDay();
-
-        return saleRepository.findWithItemsInPeriod(startDt, endDt)
-                .stream()
-                .flatMap(sale -> sale.getItems().stream())
-                .filter(this::shouldIncludeInCommercialAnalysis)
-                .filter(item -> item.getCategory() != null
-                        || (item.getProduct() != null && item.getProduct().getCategory() != null))
-                .collect(Collectors.groupingBy(this::resolveCategoryName))
-                .entrySet()
-                .stream()
-                .map(entry -> {
-                    BigDecimal totalRevenue = entry.getValue().stream()
-                            .map(SaleItem::getTotalPrice)
-                            .reduce(BigDecimal.ZERO, BigDecimal::add);
-
-                    Map<String, Object> result = new HashMap<>();
-                    result.put("categoryName", entry.getKey());
-                    result.put("totalRevenue", totalRevenue);
-                    return result;
-                })
-                .sorted((a, b) -> ((BigDecimal) b.get("totalRevenue"))
-                        .compareTo((BigDecimal) a.get("totalRevenue")))
-                .toList();
+        return getSalesAnalysisData(start, end).categoryRevenue();
     }
 
     public List<Map<String, Object>> getCategoryExpenses(LocalDate start, LocalDate end) {
-        return expenseRepository.findAllByDateBetween(start, end)
-                .stream()
-                .filter(expense -> expense.getCategory() != null)
-                .collect(Collectors.groupingBy(expense -> expense.getCategory().getName()))
-                .entrySet()
-                .stream()
-                .map(entry -> {
-                    BigDecimal totalExpenses = entry.getValue().stream()
-                            .map(expense -> expense.getValue())
-                            .reduce(BigDecimal.ZERO, BigDecimal::add);
-
-                    Map<String, Object> result = new HashMap<>();
-                    result.put("categoryName", entry.getKey());
-                    result.put("totalExpenses", totalExpenses);
-                    return result;
-                })
-                .sorted((a, b) -> ((BigDecimal) b.get("totalExpenses"))
-                        .compareTo((BigDecimal) a.get("totalExpenses")))
+        return expenseRepository.sumByCategory(start, end).stream()
+                .map(row -> Map.<String, Object>of("categoryName", row.categoryName(), "totalExpenses", row.totalExpenses()))
                 .toList();
     }
 
     public List<Map<String, Object>> getCategoryProfit(LocalDate start, LocalDate end) {
-        LocalDateTime startDt = start.atStartOfDay();
-        LocalDateTime endDt = end.plusDays(1).atStartOfDay();
+        return getSalesAnalysisData(start, end).categoryProfit();
+    }
 
-        return saleRepository.findWithItemsInPeriod(startDt, endDt)
-                .stream()
-                .flatMap(sale -> sale.getItems().stream())
-                .filter(this::shouldIncludeInCommercialAnalysis)
-                .filter(item -> item.getCategory() != null
-                        || (item.getProduct() != null && item.getProduct().getCategory() != null))
-                .collect(Collectors.groupingBy(this::resolveCategoryName))
-                .entrySet()
-                .stream()
-                .map(entry -> {
-                    List<SaleItem> items = entry.getValue();
-
-                    BigDecimal totalRevenue = items.stream()
-                            .map(SaleItem::getTotalPrice)
-                            .reduce(BigDecimal.ZERO, BigDecimal::add);
-
-                    BigDecimal totalCost = items.stream()
-                            .map(this::calculateItemCost)
-                            .reduce(BigDecimal.ZERO, BigDecimal::add);
-
-                    BigDecimal totalProfit = totalRevenue.subtract(totalCost);
-
-                    Map<String, Object> result = new HashMap<>();
-                    result.put("categoryName", entry.getKey());
-                    result.put("totalRevenue", totalRevenue);
-                    result.put("totalProfit", totalProfit);
-                    return result;
-                })
-                .sorted((a, b) -> ((BigDecimal) b.get("totalProfit"))
-                        .compareTo((BigDecimal) a.get("totalProfit")))
+    public SalesAnalysisData getSalesAnalysisData(LocalDate start, LocalDate end) {
+        List<Sale> sales = saleRepository.findWithItemsInPeriod(start.atStartOfDay(), end.plusDays(1).atStartOfDay());
+        Map<String, BigDecimal[]> totals = new HashMap<>();
+        // Aggregate from raw items: a product group can contain different historical categories.
+        for (Sale sale : sales) {
+            for (SaleItem item : sale.getItems()) {
+                if (!shouldIncludeInCommercialAnalysis(item)
+                        || (item.getCategory() == null && (item.getProduct() == null || item.getProduct().getCategory() == null))) continue;
+                BigDecimal[] amounts = totals.computeIfAbsent(resolveCategoryName(item),
+                        key -> new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO});
+                amounts[0] = amounts[0].add(item.getTotalPrice());
+                amounts[1] = amounts[1].add(calculateItemCost(item));
+            }
+        }
+        List<Map<String, Object>> revenue = totals.entrySet().stream()
+                .map(entry -> Map.<String, Object>of("categoryName", entry.getKey(), "totalRevenue", entry.getValue()[0]))
+                .sorted((a, b) -> ((BigDecimal) b.get("totalRevenue")).compareTo((BigDecimal) a.get("totalRevenue")))
                 .toList();
+        List<Map<String, Object>> profit = totals.entrySet().stream()
+                .map(entry -> Map.<String, Object>of("categoryName", entry.getKey(), "totalRevenue", entry.getValue()[0],
+                        "totalProfit", entry.getValue()[0].subtract(entry.getValue()[1])))
+                .sorted((a, b) -> ((BigDecimal) b.get("totalProfit")).compareTo((BigDecimal) a.get("totalProfit")))
+                .toList();
+        return new SalesAnalysisData(buildSalesItemsAnalysis(sales), revenue, profit);
     }
 
     private List<LowStockItem> getProductsBelowMinStock() {
@@ -180,7 +134,10 @@ public class ReportService {
     }
 
     public List<SalesItemAnalysisDTO> getSalesItemsAnalysis(LocalDate start, LocalDate end) {
-        List<Sale> sales = saleRepository.findWithItemsInPeriod(start.atStartOfDay(), end.plusDays(1).atStartOfDay());
+        return getSalesAnalysisData(start, end).items();
+    }
+
+    private List<SalesItemAnalysisDTO> buildSalesItemsAnalysis(List<Sale> sales) {
 
         Map<String, List<SaleItem>> groupedItems = sales.stream()
                 .flatMap(sale -> sale.getItems().stream())

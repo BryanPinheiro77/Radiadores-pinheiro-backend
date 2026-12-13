@@ -5,6 +5,7 @@ import com.radiadorespinheiro.dashboard.dto.MonthlyChartPoint;
 import com.radiadorespinheiro.common.dto.MonthlyTotal;
 import com.radiadorespinheiro.report.dto.ReportResponse;
 import com.radiadorespinheiro.report.service.ReportService;
+import com.radiadorespinheiro.report.service.ReportingDataService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -22,22 +23,23 @@ import java.util.stream.IntStream;
 @RequiredArgsConstructor
 public class DashboardService {
 
-    private final DashboardDataService dataService;
+    private final ReportingDataService dataService;
 
     // Compose one HTTP response from independently cached dependencies.
     public DashboardSummaryResponse getSummary(LocalDate start, LocalDate end) {
         YearMonth chartMonth = YearMonth.now();
-        var revenue = dataService.revenue(start, end, chartMonth);
-        var expenses = dataService.expenses(start, end, chartMonth);
+        var revenue = dataService.revenue(start, end);
+        var expenses = dataService.expenses(start, end);
         ReportResponse currentMonthReport = ReportService.assembleReport(
-                revenue.totals().periodTotal(), expenses.totals().periodTotal(),
-                dataService.salesAnalysis(start, end), dataService.lowStock());
+                revenue.periodTotal(), expenses.periodTotal(),
+                dataService.salesAnalysis(start, end).items(), dataService.lowStock());
 
-        BigDecimal totalRevenue = revenue.totals().total();
-        BigDecimal totalExpenses = expenses.totals().total();
+        BigDecimal totalRevenue = revenue.total();
+        BigDecimal totalExpenses = expenses.total();
         BigDecimal balance = totalRevenue.subtract(totalExpenses);
 
-        List<MonthlyChartPoint> monthlyChart = buildLastSixMonthsChart(chartMonth, revenue.months(), expenses.months());
+        List<MonthlyChartPoint> monthlyChart = buildLastSixMonthsChart(chartMonth,
+                dataService.monthlyRevenue(chartMonth), dataService.monthlyExpenses(chartMonth));
 
         return new DashboardSummaryResponse(
                 currentMonthReport,

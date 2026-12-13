@@ -97,7 +97,9 @@ gravação**. O limite é de entradas, não de bytes. Ajuste com:
 CACHE_SPEC=maximumSize=200,expireAfterWrite=5m,recordStats
 ```
 
-As chaves financeiras incluem o período solicitado e o mês atual do gráfico.
+Os totais financeiros são separados por período; as séries mensais são separadas
+pelo mês atual, independentemente do período solicitado. Esses blocos são
+compartilhados entre dashboard e relatórios.
 O gráfico mantém seis meses, preenche meses vazios com zero e usa intervalos
 semiabertos, incluindo frações de segundo no último dia. Receitas e despesas
 calculam os totais do período e acumulado em uma consulta por grupo, além de uma
@@ -121,6 +123,41 @@ locais não representam latência medida com os dados de produção.
 Os caches são locais a cada instância e se perdem ao reiniciar. Mudanças diretas
 no banco ou em outra instância podem levar até a expiração para aparecer. As
 listagens de produtos, vendas e despesas continuam sem cache no backend.
+
+## Listagens e geração de relatórios
+
+As listagens mantêm paginação no banco. Produtos e despesas carregam suas
+categorias junto com os registros da página, evitando consultas por categoria.
+Vendas primeiro pagina os IDs e depois busca os itens apenas dessas vendas,
+preservando a ordenação solicitada. Não há paginação de coleções em memória.
+Vendas, produtos e despesas limitam o tamanho da página a 50 registros.
+
+`GET /api/reports/summary?start=YYYY-MM-DD&end=YYYY-MM-DD` retorna o relatório e
+os três gráficos por categoria em uma resposta: `report`, `categoryRevenue`,
+`categoryExpenses` e `categoryProfit`. Os endpoints anteriores continuam
+disponíveis. O cabeçalho `Server-Timing` informa `report;dur=...` para essa montagem.
+
+A análise comercial e os agrupamentos de receitas/lucros por categoria usam a
+mesma leitura de vendas. Despesas por categoria são agregadas diretamente no
+banco. Os cálculos reaproveitam os caches do dashboard; o gráfico de despesas
+por categoria possui cache próprio, invalidado ao alterar despesas ou suas
+categorias. O agrupamento preserva categorias históricas dos itens e continua
+excluindo lançamentos sem categoria dos gráficos, sem excluí-los dos totais.
+
+No cenário H2 local com 60 vendas, 60 produtos, 60 despesas e 12 categorias de
+cada tipo, as contagens de SQL do serviço foram:
+
+| Leitura | Antes | Depois |
+|---|---:|---:|
+| Página de 20 vendas | 22 | 3 |
+| Página de 20 produtos | 14 | 2 |
+| Página de 20 despesas | 14 | 2 |
+| Relatório completo, cache frio | 19 | 5 |
+
+Após carregar o dashboard do mesmo período, o relatório precisa de apenas uma
+consulta adicional para despesas por categoria. Uma nova geração com os blocos
+em cache não executa SQL do relatório. As contagens não incluem autenticação,
+e não representam latência medida em produção.
 
 ---
 

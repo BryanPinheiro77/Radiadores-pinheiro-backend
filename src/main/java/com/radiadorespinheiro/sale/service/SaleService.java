@@ -12,6 +12,7 @@ import com.radiadorespinheiro.sale.dto.*;
 import com.radiadorespinheiro.sale.repository.SaleRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,6 +21,9 @@ import org.springframework.cache.annotation.CacheEvict;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 @Service
 public class SaleService {
@@ -34,7 +38,7 @@ public class SaleService {
         this.categoryRepository = categoryRepository;
     }
 
-    @CacheEvict(value = {"dashboard-revenue", "dashboard-sales-analysis", "dashboard-stock"}, allEntries = true)
+    @CacheEvict(value = {"dashboard-revenue", "dashboard-revenue-monthly", "dashboard-sales-analysis", "dashboard-stock"}, allEntries = true)
     @Transactional
     public SaleResponse create(SaleRequest request) {
         List<SaleItem> items = request.items().stream()
@@ -79,7 +83,15 @@ public class SaleService {
 
     @Transactional(readOnly = true)
     public Page<SaleResponse> findAll(Pageable pageable) {
-        return saleRepository.findAll(pageable).map(this::toResponse);
+        pageable = normalizePageable(pageable);
+        Page<Long> ids = saleRepository.findPageIds(pageable);
+        if (ids.isEmpty()) return new PageImpl<>(List.of(), pageable, ids.getTotalElements());
+        // Apply the database page to IDs, then fetch the collection without an in-memory limit.
+        Map<Long, Sale> sales = saleRepository.findWithItemsByIds(ids.getContent()).stream()
+                .collect(Collectors.toMap(Sale::getId, sale -> sale));
+        List<SaleResponse> content = ids.getContent().stream().map(sales::get)
+                .filter(Objects::nonNull).map(this::toResponse).toList();
+        return new PageImpl<>(content, pageable, ids.getTotalElements());
     }
 
     @Transactional(readOnly = true)
@@ -130,7 +142,7 @@ public class SaleService {
                 .build();
     }
 
-    @CacheEvict(value = {"dashboard-revenue", "dashboard-sales-analysis", "dashboard-stock"}, allEntries = true)
+    @CacheEvict(value = {"dashboard-revenue", "dashboard-revenue-monthly", "dashboard-sales-analysis", "dashboard-stock"}, allEntries = true)
     @Transactional
     public void delete(Long id) {
         Sale sale = findOrThrow(id);

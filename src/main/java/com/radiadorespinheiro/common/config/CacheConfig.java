@@ -17,6 +17,7 @@ public class CacheConfig {
     public CacheManager cacheManager(@Value("${spring.cache.caffeine.spec}") String spec) {
         CaffeineCacheManager manager = new CaffeineCacheManager(
                 "dashboard-revenue", "dashboard-expenses",
+                "dashboard-revenue-monthly", "dashboard-expenses-monthly", "report-expense-categories",
                 "dashboard-sales-analysis", "dashboard-stock", "categories", "products", "products-active");
         manager.setCacheSpecification(spec);
         manager.setAllowNullValues(false);

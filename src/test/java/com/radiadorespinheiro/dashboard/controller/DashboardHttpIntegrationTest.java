@@ -52,6 +52,16 @@ class DashboardHttpIntegrationTest {
                 previousBody = response.body();
                 System.out.printf(Locale.ROOT, "Authenticated HTTP %s: total=%.2fms %s%n", state, duration, serverTiming);
             }
+            var reportRequest = HttpRequest.newBuilder(URI.create("http://localhost:" + port
+                            + "/api/reports/summary?start=" + today + "&end=" + today))
+                    .header("Authorization", request.headers().firstValue("Authorization").orElseThrow()).GET().build();
+            var report = client.send(reportRequest, HttpResponse.BodyHandlers.ofString());
+            assertThat(report.statusCode()).isEqualTo(200);
+            assertThat(report.headers().firstValue("Server-Timing").orElseThrow()).matches("report;dur=\\d+\\.\\d{2}");
+            assertThat(report.body()).contains("\"report\"", "\"categoryRevenue\"", "\"categoryExpenses\"", "\"categoryProfit\"");
+            var cachedReport = client.send(reportRequest, HttpResponse.BodyHandlers.ofString());
+            assertThat(cachedReport.statusCode()).isEqualTo(200);
+            assertThat(cachedReport.body()).isEqualTo(report.body());
         }
     }
 }
